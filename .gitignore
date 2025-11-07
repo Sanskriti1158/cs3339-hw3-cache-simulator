@@ -1,4 +1,5 @@
 cache_sim
+cache_sim_extra
 cache_sim_output
 *.o
 *.out
