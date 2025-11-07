@@ -1,0 +1,257 @@
+#include <iostream>
+#include <fstream>
+#include <cstdlib>
+#include <set>
+#include <cmath>
+
+using namespace std;
+
+class Entry {
+public:
+  Entry();
+  ~Entry();
+
+  void set_tag(unsigned _tag) { tag = _tag; }
+  unsigned get_tag() { return tag; }
+
+  void set_valid(bool _valid) { valid = _valid; }
+  bool get_valid() { return valid; }
+
+  void set_ref(int _ref) { ref = _ref; }
+  int get_ref() { return ref; }
+
+private:
+  bool valid;
+  unsigned tag;
+  int ref;
+};
+
+Entry::Entry() {
+  valid = false;
+  tag = 0;
+  ref = 0;
+}
+
+Entry::~Entry() {
+}
+
+class Cache {
+public:
+  Cache(unsigned _num_entries, unsigned _assoc, unsigned _block_size);
+  ~Cache();
+
+  int get_index(unsigned long addr);
+  unsigned get_tag(unsigned long addr);
+  unsigned long get_block_addr(unsigned long addr);
+
+  bool hit(unsigned long addr);
+  void update(unsigned long addr);
+
+  unsigned get_num_entries() { return num_entries; }
+
+private:
+  unsigned assoc;
+  unsigned num_entries;
+  unsigned num_sets;
+  unsigned block_size;
+  unsigned offset_bits;
+  Entry **entries;
+};
+
+Cache::Cache(unsigned _num_entries, unsigned _assoc, unsigned _block_size) {
+  num_entries = _num_entries;
+  assoc = _assoc;
+  block_size = _block_size;
+  num_sets = num_entries / assoc;
+
+  offset_bits = 0;
+  unsigned temp = block_size;
+  while (temp > 1) {
+    offset_bits++;
+    temp >>= 1;
+  }
+
+  entries = new Entry*[assoc];
+  for (unsigned i = 0; i < assoc; i++) {
+    entries[i] = new Entry[num_sets];
+    for (unsigned j = 0; j < num_sets; j++) {
+      entries[i][j].set_valid(false);
+      entries[i][j].set_tag(0);
+      entries[i][j].set_ref(i);
+    }
+  }
+}
+
+Cache::~Cache() {
+  for (unsigned i = 0; i < assoc; i++) {
+    delete[] entries[i];
+  }
+  delete[] entries;
+}
+
+unsigned long Cache::get_block_addr(unsigned long addr) {
+  return addr >> offset_bits;
+}
+
+int Cache::get_index(unsigned long addr) {
+  unsigned long block_addr = get_block_addr(addr);
+  return block_addr % num_sets;
+}
+
+unsigned Cache::get_tag(unsigned long addr) {
+  unsigned long block_addr = get_block_addr(addr);
+  return block_addr / num_sets;
+}
+
+bool Cache::hit(unsigned long addr) {
+  int index = get_index(addr);
+  unsigned tag = get_tag(addr);
+
+  for (unsigned i = 0; i < assoc; i++) {
+    if (entries[i][index].get_valid()) {
+      if (entries[i][index].get_tag() == tag) {
+        int target_ref = entries[i][index].get_ref();
+        for (unsigned k = 0; k < assoc; k++) {
+          int this_ref = entries[k][index].get_ref();
+          if (this_ref > target_ref) {
+            entries[k][index].set_ref(this_ref - 1);
+          }
+        }
+        entries[i][index].set_ref(assoc - 1);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void Cache::update(unsigned long addr) {
+  int index = get_index(addr);
+  unsigned tag = get_tag(addr);
+
+  for (unsigned i = 0; i < assoc; i++) {
+    if (entries[i][index].get_ref() == 0) {
+      entries[i][index].set_valid(true);
+
+      int target_ref = entries[i][index].get_ref();
+      for (unsigned k = 0; k < assoc; k++) {
+        int this_ref = entries[k][index].get_ref();
+        if (this_ref > target_ref) {
+          entries[k][index].set_ref(this_ref - 1);
+        }
+      }
+      entries[i][index].set_ref(assoc - 1);
+      entries[i][index].set_tag(tag);
+      break;
+    }
+  }
+}
+
+string classify_miss(unsigned long addr, Cache& cache, Cache& fully_assoc_cache, set<unsigned long>& accessed_blocks) {
+  unsigned long block_addr = cache.get_block_addr(addr);
+
+  if (accessed_blocks.find(block_addr) == accessed_blocks.end()) {
+    accessed_blocks.insert(block_addr);
+    return "COMPULSORY";
+  }
+
+  bool would_hit_fully_assoc = fully_assoc_cache.hit(block_addr);
+
+  if (would_hit_fully_assoc) {
+    return "CONFLICT";
+  } else {
+    return "CAPACITY";
+  }
+}
+
+int main(int argc, char* argv[]) {
+  if (argc < 4) {
+    cout << "Usage: " << endl;
+    cout << "   ./cache_sim_extra num_entries associativity filename [block_size] [L2_entries] [L2_assoc]" << endl;
+    return 0;
+  }
+
+  unsigned entries = atoi(argv[1]);
+  unsigned assoc = atoi(argv[2]);
+  string input_filename = argv[3];
+
+  unsigned block_size = 1;
+  if (argc >= 5) {
+    block_size = atoi(argv[4]);
+  }
+
+  bool use_l2 = false;
+  unsigned l2_entries = 0;
+  unsigned l2_assoc = 0;
+  if (argc >= 7) {
+    use_l2 = true;
+    l2_entries = atoi(argv[5]);
+    l2_assoc = atoi(argv[6]);
+  }
+
+  Cache l1_cache(entries, assoc, block_size);
+  Cache* l2_cache = NULL;
+  if (use_l2) {
+    l2_cache = new Cache(l2_entries, l2_assoc, block_size);
+  }
+
+  Cache fully_assoc_cache(entries, entries, block_size);
+  set<unsigned long> accessed_blocks;
+
+  ifstream input;
+  input.open(input_filename.c_str());
+
+  if (!input.is_open()) {
+    cerr << "Could not open input file " << input_filename << ". Exiting ..." << endl;
+    return 1;
+  }
+
+  ofstream output;
+  output.open("cache_sim_output");
+
+  unsigned long addr;
+  while (input >> addr) {
+    bool l1_hit = l1_cache.hit(addr);
+
+    if (l1_hit) {
+      output << addr << " : HIT";
+      if (use_l2) {
+        output << " (L1)";
+      }
+      output << endl;
+    } else {
+      bool l2_hit = false;
+      if (use_l2 && l2_cache != NULL) {
+        l2_hit = l2_cache->hit(addr);
+        if (l2_hit) {
+          output << addr << " : HIT (L2)" << endl;
+          l1_cache.update(addr);
+        }
+      }
+
+      if (!l1_hit && !l2_hit) {
+        output << addr << " : MISS";
+
+        string miss_type = classify_miss(addr, l1_cache, fully_assoc_cache, accessed_blocks);
+        output << " (" << miss_type << ")";
+
+        output << endl;
+
+        l1_cache.update(addr);
+        fully_assoc_cache.update(addr);
+        if (use_l2 && l2_cache != NULL) {
+          l2_cache->update(addr);
+        }
+      }
+    }
+  }
+
+  input.close();
+  output.close();
+
+  if (l2_cache != NULL) {
+    delete l2_cache;
+  }
+
+  return 0;
+}
