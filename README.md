@@ -59,3 +59,72 @@ make clean
 - Each cache entry contains: valid bit, tag, and reference counter
 - Initial state: All cache entries are invalid
 - Block size: 1 word per block
+
+## Extra Credit Features
+
+This implementation includes all three extra credit features in `cache_sim_extra`:
+
+### 1. Multi-Word Blocks
+
+Supports configurable block sizes (power of 2). Multiple consecutive words can be stored in a single cache block.
+
+```bash
+./cache_sim_extra <num_entries> <associativity> <input_file> <block_size>
+```
+
+Example:
+```bash
+./cache_sim_extra 4 2 test_input 2
+```
+
+With block_size=2, addresses are mapped to blocks where addresses N and N+1 share the same block.
+
+### 2. Multi-Level Cache (L1 and L2)
+
+Simulates a two-level cache hierarchy with separate L1 and L2 caches.
+
+```bash
+./cache_sim_extra <num_entries> <associativity> <input_file> <block_size> <L2_entries> <L2_assoc>
+```
+
+Example:
+```bash
+./cache_sim_extra 4 2 test_input 1 8 2
+```
+
+This creates:
+- L1: 4 entries, 2-way set associative
+- L2: 8 entries, 2-way set associative
+
+Output format:
+- `HIT (L1)` - Found in L1 cache
+- `HIT (L2)` - Missed in L1, found in L2
+- `MISS` - Missed in both caches
+
+### 3. Miss Classification
+
+Classifies each cache miss as one of three types:
+
+- **COMPULSORY**: First access to a memory block (cold miss)
+- **CAPACITY**: Cache is full and block was evicted due to limited capacity
+- **CONFLICT**: Block was evicted due to set conflicts, but cache has capacity elsewhere
+
+Output format:
+```
+<address> : MISS (COMPULSORY)
+<address> : MISS (CAPACITY)
+<address> : MISS (CONFLICT)
+```
+
+### Combined Example
+
+All three extra credit features work together:
+
+```bash
+./cache_sim_extra 4 2 test_input 2 8 4
+```
+
+This simulates:
+- L1 cache: 4 entries, 2-way, block size = 2 words
+- L2 cache: 8 entries, 4-way, block size = 2 words
+- With miss classification enabled
