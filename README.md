@@ -28,6 +28,8 @@ The program requires three command-line arguments:
 - `associativity`: Cache associativity (must evenly divide num_entries)
 - `input_file`: File containing space-separated memory addresses
 
+Invalid cache shapes, zero values, and malformed numeric arguments are rejected with an error instead of being used to construct a cache.
+
 ### Example
 
 ```bash
@@ -52,6 +54,16 @@ To remove compiled files and output:
 ```bash
 make clean
 ```
+
+## Testing
+
+Run the regression suite with:
+
+```bash
+bash tests/run_tests.sh
+```
+
+The suite compiles both executables and checks basic LRU behavior, multi-word blocks, conflict and capacity classification, L1/L2 behavior, and invalid configurations.
 
 ## Implementation Details
 
@@ -108,6 +120,8 @@ Classifies each cache miss as one of three types:
 - **COMPULSORY**: First access to a memory block (cold miss)
 - **CAPACITY**: Cache is full and block was evicted due to limited capacity
 - **CONFLICT**: Block was evicted due to set conflicts, but cache has capacity elsewhere
+
+The classifier uses a fully associative shadow cache with the same total capacity as L1. The shadow cache observes every memory reference so its LRU state can distinguish set conflicts from true capacity pressure.
 
 Output format:
 ```
