@@ -147,15 +147,10 @@ void Cache::update(unsigned long addr) {
   }
 }
 
-string classify_miss(unsigned long addr, Cache& cache, Cache& fully_assoc_cache, set<unsigned long>& accessed_blocks) {
-  unsigned long block_addr = cache.get_block_addr(addr);
-
-  if (accessed_blocks.find(block_addr) == accessed_blocks.end()) {
-    accessed_blocks.insert(block_addr);
+string classify_miss(bool first_access, bool would_hit_fully_assoc) {
+  if (first_access) {
     return "COMPULSORY";
   }
-
-  bool would_hit_fully_assoc = fully_assoc_cache.hit(block_addr);
 
   if (would_hit_fully_assoc) {
     return "CONFLICT";
@@ -211,6 +206,17 @@ int main(int argc, char* argv[]) {
 
   unsigned long addr;
   while (input >> addr) {
+    unsigned long block_addr = l1_cache.get_block_addr(addr);
+    bool first_access = accessed_blocks.insert(block_addr).second;
+
+    // The fully associative shadow cache must observe every reference so its
+    // LRU state matches the real access stream. Probe it with the original
+    // address because Cache performs block-address conversion internally.
+    bool fully_assoc_hit = fully_assoc_cache.hit(addr);
+    if (!fully_assoc_hit) {
+      fully_assoc_cache.update(addr);
+    }
+
     bool l1_hit = l1_cache.hit(addr);
 
     if (l1_hit) {
@@ -232,13 +238,12 @@ int main(int argc, char* argv[]) {
       if (!l1_hit && !l2_hit) {
         output << addr << " : MISS";
 
-        string miss_type = classify_miss(addr, l1_cache, fully_assoc_cache, accessed_blocks);
+        string miss_type = classify_miss(first_access, fully_assoc_hit);
         output << " (" << miss_type << ")";
 
         output << endl;
 
         l1_cache.update(addr);
-        fully_assoc_cache.update(addr);
         if (use_l2 && l2_cache != NULL) {
           l2_cache->update(addr);
         }
