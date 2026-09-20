@@ -1,8 +1,31 @@
 #include <iostream>
 #include <fstream>
 #include <cstdlib>
+#include <cerrno>
+#include <climits>
 
 using namespace std;
+
+bool parse_positive_unsigned(const char* text, unsigned& value) {
+  errno = 0;
+  char* end = NULL;
+  unsigned long parsed = strtoul(text, &end, 10);
+
+  if (errno != 0 || end == text || *end != '\0' || parsed == 0 || parsed > UINT_MAX) {
+    return false;
+  }
+
+  value = static_cast<unsigned>(parsed);
+  return true;
+}
+
+bool is_power_of_two(unsigned value) {
+  return value != 0 && (value & (value - 1)) == 0;
+}
+
+bool is_valid_cache_shape(unsigned entries, unsigned assoc) {
+  return is_power_of_two(entries) && assoc <= entries && entries % assoc == 0;
+}
 
 class Entry {
 public:
@@ -127,14 +150,24 @@ void Cache::update(unsigned long addr) {
 }
 
 int main(int argc, char* argv[]) {
-  if (argc < 4) {
+  if (argc != 4) {
     cout << "Usage: " << endl;
     cout << "   ./cache_sim num_entries associativity filename" << endl;
-    return 0;
+    return 1;
   }
 
-  unsigned entries = atoi(argv[1]);
-  unsigned assoc = atoi(argv[2]);
+  unsigned entries = 0;
+  unsigned assoc = 0;
+  if (!parse_positive_unsigned(argv[1], entries) || !parse_positive_unsigned(argv[2], assoc)) {
+    cerr << "num_entries and associativity must be positive integers." << endl;
+    return 1;
+  }
+
+  if (!is_valid_cache_shape(entries, assoc)) {
+    cerr << "num_entries must be a power of two, and associativity must evenly divide num_entries." << endl;
+    return 1;
+  }
+
   string input_filename = argv[3];
 
   Cache cache(entries, assoc);

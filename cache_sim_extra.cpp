@@ -3,8 +3,31 @@
 #include <cstdlib>
 #include <set>
 #include <cmath>
+#include <cerrno>
+#include <climits>
 
 using namespace std;
+
+bool parse_positive_unsigned(const char* text, unsigned& value) {
+  errno = 0;
+  char* end = NULL;
+  unsigned long parsed = strtoul(text, &end, 10);
+
+  if (errno != 0 || end == text || *end != '\0' || parsed == 0 || parsed > UINT_MAX) {
+    return false;
+  }
+
+  value = static_cast<unsigned>(parsed);
+  return true;
+}
+
+bool is_power_of_two(unsigned value) {
+  return value != 0 && (value & (value - 1)) == 0;
+}
+
+bool is_valid_cache_shape(unsigned entries, unsigned assoc) {
+  return is_power_of_two(entries) && assoc <= entries && entries % assoc == 0;
+}
 
 class Entry {
 public:
@@ -160,28 +183,48 @@ string classify_miss(bool first_access, bool would_hit_fully_assoc) {
 }
 
 int main(int argc, char* argv[]) {
-  if (argc < 4) {
+  if (argc != 4 && argc != 5 && argc != 7) {
     cout << "Usage: " << endl;
     cout << "   ./cache_sim_extra num_entries associativity filename [block_size] [L2_entries] [L2_assoc]" << endl;
-    return 0;
+    return 1;
   }
 
-  unsigned entries = atoi(argv[1]);
-  unsigned assoc = atoi(argv[2]);
+  unsigned entries = 0;
+  unsigned assoc = 0;
+  if (!parse_positive_unsigned(argv[1], entries) || !parse_positive_unsigned(argv[2], assoc)) {
+    cerr << "num_entries and associativity must be positive integers." << endl;
+    return 1;
+  }
+
+  if (!is_valid_cache_shape(entries, assoc)) {
+    cerr << "num_entries must be a power of two, and associativity must evenly divide num_entries." << endl;
+    return 1;
+  }
+
   string input_filename = argv[3];
 
   unsigned block_size = 1;
-  if (argc >= 5) {
-    block_size = atoi(argv[4]);
+  if (argc == 5 || argc == 7) {
+    if (!parse_positive_unsigned(argv[4], block_size) || !is_power_of_two(block_size)) {
+      cerr << "block_size must be a positive power of two." << endl;
+      return 1;
+    }
   }
 
   bool use_l2 = false;
   unsigned l2_entries = 0;
   unsigned l2_assoc = 0;
-  if (argc >= 7) {
+  if (argc == 7) {
     use_l2 = true;
-    l2_entries = atoi(argv[5]);
-    l2_assoc = atoi(argv[6]);
+    if (!parse_positive_unsigned(argv[5], l2_entries) || !parse_positive_unsigned(argv[6], l2_assoc)) {
+      cerr << "L2_entries and L2_assoc must be positive integers." << endl;
+      return 1;
+    }
+
+    if (!is_valid_cache_shape(l2_entries, l2_assoc)) {
+      cerr << "L2_entries must be a power of two, and L2_assoc must evenly divide L2_entries." << endl;
+      return 1;
+    }
   }
 
   Cache l1_cache(entries, assoc, block_size);
